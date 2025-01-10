@@ -1,13 +1,11 @@
-# TTL-Based Snapshot Scheduling
-
 Status: This is currently a draft proposal and has not been implemented yet. See [Issue #42](https://github.com/hirak99/yabsnap/issues/42) for tracking.
 
 ## TTL Based Scheduling & Cleanup
 
 The TTL based scheduling and cleanup system has the following two main properties -
 
-1. Conformance: In steady state, the scheduled snapshots will reflect the `keep_...=` configurations. E.g. if `keep_daily=3`, at any point of time there will be at least 3 snapshots which are a day or more old.
-2. Transparency: Scheduled snapshots will have a TTL attached to them which will tell the user how long it shall last.
+1. Conformance: IIn a steady state, the scheduled snapshots will reflect the `keep_...=~ configurations. For example, if `keep_daily=3`, at any point in time there will be at least 3 snapshots that are a day or more old, and none of those snapshots will be too old (i.e., they will not exceed the retention period).
+2. Transparency: Scheduled snapshots will have a TTL attached to them, indicating how long they will last.
 
 ## Schedule Snapshots - Intuitive Explanation
 Suppose we set only the following setting -
