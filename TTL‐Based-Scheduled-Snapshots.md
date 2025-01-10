@@ -1,22 +1,22 @@
-# TTL-Based Scheduled Snapshot Scheduling
+# TTL-Based Snapshot Scheduling
 
-Status: This is currently not implemented, and is a draft proposal, for [Issue #42](https://github.com/hirak99/yabsnap/issues/42) implementation.
+Status: This is currently a draft proposal and has not been implemented yet. See [Issue #42](https://github.com/hirak99/yabsnap/issues/42) for tracking.
 
 ## TTL Based Scheduling & Cleanup
 
-The TTL based scheduling and cleanup system has the following two properties -
+The TTL based scheduling and cleanup system has the following two main properties -
 
 1. Conformance: In steady state, the scheduled snapshots will reflect the `keep_...=` configurations. E.g. if `keep_daily=3`, at any point of time there will be at least 3 snapshots which are a day or more old.
 2. Transparency: Scheduled snapshots will have a TTL attached to them which will tell the user how long it shall last.
 
 ## Schedule Snapshots - Intuitive Explanation
-Suppose we set only the following to be non-zero -
+Suppose we set only the following setting -
 
 ```
 keep_daily = 3
 ```
 
-Then at steady state, the system will ensure that there are 3 snapshots which are at least a day old.
+In steady state, the system will ensure that there are 3 snapshots which are at least a day old.
 
 Then everyday a new snapshot with TTL=3 days will be created. Each snapshot will be automatically cleaned up once it meets TTL.
 
@@ -32,41 +32,50 @@ The snapshots will look like the following; where `[ ]` denotes the duration a s
 ...
 ```
 
-You can see that beginning of day 3 onwards, at any point of time there are exactly 3 daily snapshots.
+You can see that starting from day 3, there will be exactly 3 snapshots at any given time.
 
 To maintain this, we run an algorithm that determines at any instant if new snapshots should be created.
 
-Here's the algorithm which is used, where _n_ is the `keep_daily` value, or 3 in our example.
+The actual algorithm will also have to handle mixed rules (e.g. `keep_hourly=2; keep_daily=3; keep_weekly=1`).
 
-## Algorithm: Special Case as Example (with only keep_daily = 3)
-- Clean up all snapshots that currently have expired TTL.
-- Are there less than `n` snapshots?  # Note: `n` is `3` in our example of `keep_daily = 3`.
-- Yes:
-  - Has it been a day since the last snapshot?
-    - Yes:
-      - Create a new snapshot, and set TTL to `n` days from now.
+## Scheduled Snapshot TTL Algorithm
 
-## Algorithm: General Case
+To ensure correct retention at the time of snapshot creation, the algorithm must create the correct steady state.
 
-Here is the generalized version of the above algorithm which we use. It works consistently even when multiple different `keep_...=` variables are non-zero.
+The algorithm does not assume a fixed schedule frequency, which makes it robust and adaptable to varying scheduling intervals.
 
-1. `To_Cleanup` = Scheduled snapshots that currently have expired TTL
-    - `Remaining_Snapsots` = `All_Snapshots` \ `To_Cleanup`
-1. `Snapshot_TTL` = `0`
-1. For (`period`, `n`) in SCHEDULE (# E.g. `SCHEDULE=[(period=day, n=3), ...]`)
-    - Is _Len_(`Remaining_Snapshots` with TTL < `Now` + `period`) < `n`?
-    - Yes:
-        - Has it been `period` since the last snapshot?
-        - Yes:
-            - `Snapshot_TTL` = `max(Snapshot_TTL, n * period)`
-1. Is `Snapshot_TTL` > `0`?
-    - Yes:
-       - Create a new snapshot, and set TTL to `Now` + `Snapshot_TTL`.
-1. Delete all snaps in `To_Cleanup`.
+Below is the pseudo-code for the algorithm that yabsnap follows.
 
-_Note:_ For simplicity, the pseudocode omits certain epsilon checks we perform for inequality operations.
+```
+Initialize snapshot_ttl to a very small value
 
-_Note:_ Instead of deleting expired snaps in the beginning, we do it in the end to ensure at any moment there are at least _n_ snapshots, even if the program runs into an error.
+For each retention rule (period, count):
+    Set skip_creation to False
+    Initialize valid_snapshot_count to 0
+    
+    For each existing snapshot:
+        If snapshot does not have TTL, skip it
 
-This can be run as frequently as desired - every minute or even every second.
-However, we run this every 30 minutes (set in the yabsnap systemd timer) to balance system load.
+        If snapshot duration is too short (shorther than period), don't count it
+        
+        If snapshot was created too recently (within the current period), skip creation of new snapshot
+        
+        If snapshot will expire soon (within the next period), don't count it
+        
+        If snapshot is too old (older than the retention period), don't count it
+        
+        Otherwise, increment valid_snapshot_count
+    
+    If skip_creation is False and valid_snapshot_count is less than required:
+        Update snapshot_ttl to match the rule's required TTL
+
+If snapshot_ttl was not updated, return None (i.e. do not create snapshot)
+
+Otherwise, return snapshot_ttl
+```
+
+## Future & Backwards Compatibility
+
+By attaching TTL to each snapshot, users gain better transparency into the lifespan of each snapshot. Thus this should be the default way of managing scheduled snapshots going forward.
+
+At the time of feature launch, there will be existing scheduled snapshots without TTL. In this case, yabsnap will revert to non-TTL management for those snapshots. Eventually all non-TTL snapshots will get removed following the retention rules, and we will end up fully migrating to a TTL-based scheduled snapshot system for all users.
